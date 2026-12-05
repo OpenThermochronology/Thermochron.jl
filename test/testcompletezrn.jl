@@ -66,7 +66,7 @@
 
     # Run Markov Chain
     @time "\nCompiling MCMC" MCMC(data, params, boundary, constraint)
-    @time "\nRunning MCMC" tT = MCMC(data, params, boundary, constraint; liveplot)
+    @time "\nRunning MCMC" tT = MCMC(data, params, boundary, constraint; callback)
 
     @test isa(tT.Tpointdist, AbstractMatrix)
     @test nanmaximum(tT.Tpointdist) <= params.Tinit
@@ -107,7 +107,7 @@
         agemax = 1000, # Oldest end of detail interval
         minpoints = 3, # Minimum number of points in detail interval
     )
-    @time "\nMCMC with Detail interval" tT = MCMC(data, params, boundary, constraint, detail; liveplot)
+    @time "\nMCMC with Detail interval" tT = MCMC(data, params, boundary, constraint, detail; callback)
 
     @test isa(tT.Tpointdist, AbstractMatrix)
     @test nanmaximum(tT.Tpointdist) <= params.Tinit
@@ -146,7 +146,7 @@
     params = (params...,
         dynamicjumping=true
     )
-    @time "\nMCMC with Detail interval & dynamicjumping" tT = MCMC(data, params, boundary, constraint, detail; liveplot)
+    @time "\nMCMC with Detail interval & dynamicjumping" tT = MCMC(data, params, boundary, constraint, detail; callback)
 
     @test isa(tT.Tpointdist, AbstractMatrix)
     @test nanmaximum(tT.Tpointdist) <= params.Tinit

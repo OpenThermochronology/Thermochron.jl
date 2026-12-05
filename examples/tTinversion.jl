@@ -169,8 +169,8 @@
 ## --- Invert for maximum likelihood t-T path
 
     # Run Markov Chain
-    # @time tT = MCMC(chrons, damodels, params, boundary, constraint, detail; liveplot=true)
-    @time tT, kinetics = MCMC_varkinetics(chrons, damodels, params, boundary, constraint, detail; liveplot=true)
+    # @time tT = MCMC(chrons, damodels, params, boundary, constraint, detail; callback=liveplot())
+    @time tT, kinetics = MCMC_varkinetics(chrons, damodels, params, boundary, constraint, detail; callback=liveplot())
     @info """tT.tpointdist & tT.Tpointdist collected, size: $(size(tT.Tpointdist))
     Mean log-likelihood: $(nanmean(view(tT.lldist, params.burnin:params.nsteps)))
     Mean acceptance rate: $(nanmean(view(tT.acceptancedist, params.burnin:params.nsteps)))

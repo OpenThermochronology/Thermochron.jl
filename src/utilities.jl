@@ -794,6 +794,58 @@
         return path
     end
 
+    """
+    ```julia
+    LivePlot(render; maxplots=512, maxplotsburnin=maxplots÷2, maxplotscollection=maxplots÷2)
+    ```
+    A `callback` for `MCMC` and `MCMC_varkinetics` that follows the inversion: it counts the t-T paths in an image, and
+    calls `render(frame)` to draw it, at most `maxplotsburnin` times during the burn-in and `maxplotscollection` times
+    during the collection. `frame` is a named tuple of the `stage` (`:burnin` or `:collection`), the step `n` of
+    `nsteps`, the `image` of the number of paths through each point (of the stage so far), the `ages` and
+    `temperatures` of its columns and rows, the log likelihoods `ll` of the steps of the stage so far, and the current
+    `path`. The image and `ll` are used again for the next frame.
+
+    See `liveplot` for the one that draws with Plots.
+    """
+    mutable struct LivePlot{F}
+        const render::F
+        const maxplotsburnin::Int
+        const maxplotscollection::Int
+        const imgcounts::Matrix{Float64}
+        interval::Int
+        tpoints::Matrix{Float64}
+        Tpoints::Matrix{Float64}
+        ll::Vector{Float64}
+    end
+    function LivePlot(render::F; maxplots::Int=512, maxplotsburnin::Int=maxplots÷2, maxplotscollection::Int=maxplots÷2) where {F}
+        LivePlot{F}(render, maxplotsburnin, maxplotscollection, zeros(200, 300), 1, zeros(0,0), zeros(0,0), Float64[])
+    end
+
+    function (p::LivePlot)(state)
+        (; stage, n, nsteps, ll, npoints, path) = state
+        boundary, constraint = path.boundary, path.constraint
+
+        if n == 1 # Start of the burn-in or of the collection
+            maxplots = stage === :burnin ? p.maxplotsburnin : p.maxplotscollection
+            p.interval = max(ceil(Int, sqrt(nsteps)), ceil(Int, nsteps/maxplots))
+            totalpoints = length(path.agepoints) + boundary.npoints + constraint.npoints
+            p.tpoints = fill(NaN, totalpoints, p.interval)
+            p.Tpoints = fill(NaN, totalpoints, p.interval)
+            p.ll = fill(NaN, nsteps)
+            fill!(p.imgcounts, 0)
+        end
+
+        column = mod1(n, p.interval)
+        collectto!(fill!(view(p.tpoints, :, column), NaN), view(path.agepoints, Base.OneTo(npoints)), boundary.agepoints, constraint.agepoints)
+        collectto!(fill!(view(p.Tpoints, :, column), NaN), view(path.Tpoints, Base.OneTo(npoints)), boundary.Tpoints, constraint.Tpoints)
+        p.ll[n] = ll
+        mod(n, p.interval) == 0 || return nothing
+
+        image, ages, temperatures = image_from_paths!(p.imgcounts, p.tpoints, p.Tpoints; xrange=boundary.agepoints, yrange=boundary.T₀)
+        p.render((; stage, n, nsteps, image, ages, temperatures, ll=view(p.ll, 1:n), path))
+        return nothing
+    end
+
     # Collect t-T node proposals
     function collectto!(buffer, a, b, c)
         i₀ = firstindex(buffer)
@@ -1066,7 +1118,7 @@
         tsteps = tsteps_geol(chrons[imax])
         @assert issorted(tsteps)
         if eachindex(tsteps) != eachindex(Tsteps)
-            @info chrons[imax]
+            # @info chrons[imax]
             @info tsteps
             @info Tsteps
         end

@@ -211,4 +211,38 @@ module PlotsExt
     end
 
 
+    """
+    ```julia
+    liveplot(; maxplots=512, maxplotsburnin=maxplots÷2, maxplotscollection=maxplots÷2)
+    ```
+    A `callback` for `MCMC` and `MCMC_varkinetics` that plots the t-T paths and the log likelihood while the inversion
+    runs, at most `maxplotsburnin` times during the burn-in and `maxplotscollection` times during the collection.
+    """
+    Thermochron.liveplot(; kwargs...) = LivePlot(plotframe; kwargs...)
+
+    function plotframe((; stage, n, nsteps, image, ages, temperatures, ll, path))
+        h = heatmap(ages, temperatures, image, colormap=:viridis, clims=(0, Thermochron.nanpctile(image,99.5)),
+            framestyle=:box,
+            xlabel="Time [Ma]",
+            ylabel="Temperature [°C]",
+            colorbar_title="Number of paths",
+            title="$(stage === :burnin ? "Burn-in" : "Collection"): $n of $nsteps steps",
+            minorticks=true,
+            tickdir=:out,
+            xflip=true,
+            yflip=true,
+        )
+        plot!(h, path.constraint, lw=1, linecolor=:red, legend=:none, xlims=xlims(h), ylims=ylims(h))
+        x = 1:ceil(Int, n/50000):n
+        l = plot(x, view(ll, x),
+            framestyle=:box,
+            xlims=(0,nsteps),
+            xlabel="Step number",
+            ylabel="Log likelihood",
+            label="",
+        )
+        display(plot(h,l, layout=grid(2, 1, heights=[0.7,0.3]), size=(600,650)))
+        return nothing
+    end
+
 end # module

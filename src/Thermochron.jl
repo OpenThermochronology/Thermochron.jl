@@ -9,11 +9,9 @@ module Thermochron
     import StatGeochemBase.image_from_paths!
     using Measurements: Measurement, ±
 
-    using Plots
     using Random
     using LinearAlgebra
     using ProgressMeter: Progress, update!, finish!
-    using LsqFit: curve_fit
     using LogExpFunctions: logaddexp, logsubexp, logsumexp
     using LoopVectorization
     macro fast(ex)
@@ -96,6 +94,8 @@ module Thermochron
     export MCMC, MCMC_varkinetics, model, model!                        # Inversion functions
 
     # Methodless functions for plotting extensions
+    function liveplot end
+    export liveplot, LivePlot
     function ageeuplot end
     function ageeuplot! end
     function agesizeplot end

@@ -124,11 +124,11 @@ end
 function Boundary(T::Type=Float64; agepoints, T₀, ΔT, Tpoints=collect(T₀), tboundary=:reflecting, Tboundary=:reflecting)
     @assert length(agepoints) == length(T₀) == length(ΔT) == length(Tpoints) == 2
     Boundary{T}(
-        Tuple(T.(agepoints)), 
+        NTuple{2,T}(agepoints), 
         collect(T, Tpoints), 
         collect(T, Tpoints), 
-        Tuple(T.(T₀)), 
-        Tuple(T.(ΔT)), 
+        NTuple{2,T}(T₀), 
+        NTuple{2,T}(ΔT), 
         Symbol(tboundary),
         Symbol(Tboundary),
         2,
