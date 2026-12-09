@@ -218,6 +218,27 @@ end
 ellipse(x, lc) = @. sqrt(abs((1 - x^2/lc^2)*( 1.632*lc - 10.879)^2))
 alrline(x, θalr) = @. (0.1035*θalr - 2.250) + x * tan(deg2rad(θalr))
 
+# The value of `p`, from a first guess, at which `residual(p)` is zero (or else is smallest in size), by Levenberg-Marquardt
+# iteration with one parameter. (Written here, rather than with `LsqFit`, so that it can be statically compiled)
+function fit_parameter(residual::F, p::Float64) where {F}
+    λ = 10.0
+    r = residual(p)
+    for _ in 1:200
+        h = 6.0e-6 * max(abs(p), 1.0)
+        J = (residual(p + h) - residual(p - h)) / 2h
+        δ = -J * r / (J^2 * (1 + λ))
+        isfinite(δ) || break
+        rnew = residual(p + δ)
+        if abs(rnew) < abs(r)
+            p, r, λ = p + δ, rnew, λ / 10
+        else
+            λ *= 10
+        end
+        (abs(δ) <= 1e-12 * abs(p) || λ > 1e16) && break
+    end
+    return p
+end
+
 """
 ```julia
 lcmod(l, θ)
@@ -233,8 +254,7 @@ function lcmod(l, θ)
     x = l*cos(θrad)
     y = l*sin(θrad)
     
-    fobj = curve_fit(ellipse, Float64[x], Float64[y], Float64[l])
-    lcm = only(fobj.param)
+    lcm = fit_parameter(lc -> ellipse(x, lc) - y, Float64(l))
     # Return if we're above the minimum length for ALR
     lcm > 12.96 && return lcm
 
@@ -243,9 +263,9 @@ function lcmod(l, θ)
     θ < θalr && return lcm
  
     # Otherwise, fit to a linear segment for ALR
-    fobj = curve_fit(alrline, [x], [y], Float64[θalr])
+    θfit = fit_parameter(θ -> alrline(x, θ) - y, θalr)
 
-    lcm = log(only(fobj.param)/0.304)/0.439
+    lcm = log(θfit/0.304)/0.439
     return lcm
 end
 export lcmod

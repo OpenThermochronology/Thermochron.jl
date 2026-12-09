@@ -6,6 +6,7 @@
 *.jld2
 /*.mat
 /docs/build/
+/docs/src/inversion/
 .DS_Store
 /dev
 /Manifest.toml

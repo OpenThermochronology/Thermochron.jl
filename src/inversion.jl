@@ -3,10 +3,7 @@
     MCMC(chrons::AbstractVector{<:Chronometer}, damodels::AbstractVector{<:Model}, params::NamedTuple, boundary::Boundary, [constraint::Constraint], [detail::DetailInterval]; 
         rp::RegionalParameters = RegionalParameters(),
         rng::AbstractRNG = Random.default_rng(),
-        liveplot::Bool = false, 
-        maxplots::Int = 512, 
-        maxplotsburnin::Int = maxplots÷2, 
-        maxplotscollection::Int = maxplots÷2, 
+        callback = Returns(nothing),
     )
     ```
     Markov chain Monte Carlo time-Temperature inversion of the thermochronometric chrons 
@@ -14,6 +11,11 @@
     `ApatiteFT`, etc.) and model parameters specified by the named tuple `params`.
 
     Returns a `TTResult` object containing posterior time-temperature paths,
+
+    `callback` is called after each step, of the burn-in and of the collection, with a named tuple of the `stage`
+    (`:burnin` or `:collection`), the step `n` of `nsteps`, the log likelihood `ll`, the number of model points `npoints`
+    and the current t-T `path`, which it must not modify. To plot the t-T paths live, load Plots and give
+    `callback = liveplot()`.
 
     See also `MCMC_varkinetics` for a variant with variable diffusion kinetics.
 
@@ -29,11 +31,8 @@
     function MCMC(chrons::AbstractVector{<:Chronometer{T}}, damodels::AbstractVector{<:Model{T}}, params::NamedTuple, boundary::Boundary{T}, constraint::Constraint{T}=Constraint(T), detail::DetailInterval{T}=DetailInterval(T); 
             rp::RegionalParameters{T} = RegionalParameters{T}(),
             rng::AbstractRNG = Random.default_rng(),
-            liveplot::Bool = false, 
-            maxplots::Int = 512, 
-            maxplotsburnin::Int = maxplots÷2, 
-            maxplotscollection::Int = maxplots÷2, 
-        ) where T <: AbstractFloat
+            callback::F = Returns(nothing),
+        ) where {T <: AbstractFloat, F}
         # Process inputs
         burnin = (haskey(params, :burnin) ? params.burnin : 5*10^5)::Int
         nsteps = (haskey(params, :nsteps) ? params.nsteps : 10^6)::Int
@@ -60,24 +59,7 @@
         λannealing = T(haskey(params, :λannealing) ? params.λannealing : 7/burnin)::T
         redegastracer = false # Not required as diffusion parameters don't change
 
-        # See what minerals we have
-        (any(x->isa(x, Union{ZirconHe, PlanarZirconHe}), chrons)) && @info "Inverting for He ages of $(count(x->isa(x, Union{ZirconHe, PlanarZirconHe}), chrons)) zircons"
-        (any(x->isa(x, ApatiteHe), chrons)) && @info "Inverting for He ages of $(count(x->isa(x, ApatiteHe), chrons)) apatites"
-        (any(x->isa(x, SphericalHe), chrons)) && @info "Inverting for He ages of $(count(x->isa(x, SphericalHe), chrons)) generic spherical He chronometers"
-        (any(x->isa(x, PlanarHe), chrons)) && @info "Inverting for He ages of $(count(x->isa(x, PlanarHe), chrons)) generic planar slab He chronometers"
-        (any(x->isa(x, ZirconFT), chrons)) && @info "Inverting for fission track ages of $(count(x->isa(x, ZirconFT), chrons)) zircons"
-        (any(x->isa(x, MonaziteFT), chrons)) && @info "Inverting for fission track ages of $(count(x->isa(x, MonaziteFT), chrons)) monazites"
-        (any(x->isa(x, ApatiteFT), chrons)) && @info "Inverting for fission track ages of $(count(x->isa(x, ApatiteFT), chrons)) apatites"
-        (any(x->isa(x, ApatiteTrackLengthOriented), chrons)) && @info "Inverting for track lengths of $(count(x->isa(x, ApatiteTrackLengthOriented), chrons)) oriented apatite fission tracks"
-        (any(x->isa(x, ApatiteTrackLength), chrons)) && @info "Inverting for track lengths of $(count(x->isa(x, ApatiteTrackLength), chrons)) apatite fission tracks"
-        (any(x->isa(x, VitriniteRo), chrons)) && @info "Inverting for vitrinite reflectance of $(count(x->isa(x, VitriniteRo), chrons)) samples"
-        (any(x->isa(x, ZirconTrackLength), chrons)) && @info "Inverting for track lengths of $(count(x->isa(x, ZirconTrackLength), chrons)) zircon fission tracks"
-        (any(x->isa(x, MonaziteTrackLength), chrons)) && @info "Inverting for track lengths of $(count(x->isa(x, MonaziteTrackLength), chrons)) monazite fission tracks"
-        (any(x->isa(x, SphericalAr), chrons)) && @info "Inverting for Ar ages of $(count(x->isa(x, SphericalAr), chrons)) generic spherical Ar chronometers"
-        (any(x->isa(x, PlanarAr), chrons)) && @info "Inverting for Ar ages of $(count(x->isa(x, PlanarAr), chrons)) generic planar slab Ar chronometers"
-        (any(x->isa(x, SingleDomain{<:AbstractFloat, <:HeliumSample}), chrons)) && @info "Inverting for ages of $(count(x->isa(x, SingleDomain{<:AbstractFloat, <:HeliumSample}), chrons)) step heating He-4/He-3 chronometers"
-        (any(x->isa(x, SingleDomain{<:AbstractFloat, <:ArgonSample}), chrons)) && @info "Inverting for ages of $(count(x->isa(x, SingleDomain{<:AbstractFloat, <:ArgonSample}), chrons)) step heating Ar-40/Ar-39 chronometers"
-        (any(x->isa(x, MultipleDomain), chrons)) && @info "Inverting for ages of $(count(x->isa(x, MultipleDomain), chrons)) multiple domain diffusion chronometers"
+        log_chronometers(chrons)
 
         # Struct to hold t-T path proposals and related variables
         path = TTPath(agesteps, constraint, boundary, detail, maxpoints)
@@ -107,13 +89,6 @@
         # Prepare and run burnin
         bprogress = Progress(burnin, desc="MCMC burn-in ($(burnin) steps)")
         progress_interval = ceil(Int,sqrt(burnin))
-        plot_interval = max(progress_interval, ceil(Int, burnin/maxplotsburnin)) # Cap number of plots
-        if liveplot # Optionally prepare to plot t-T paths live
-            imgcounts = zeros(200, 300)
-            tpointbuffer = fill(T(NaN), totalpoints, plot_interval)
-            Tpointbuffer = fill(T(NaN), totalpoints, plot_interval)
-            lldistburnin = fill(T(NaN), burnin)
-        end
         for n = 1:burnin
             @label brestart
 
@@ -174,37 +149,8 @@
             # Update progress meter every `progress_interval` steps
             (mod(n, progress_interval) == 0) && update!(bprogress, n)
 
-            # Optionally update live t-T plot
-            if liveplot
-                nmod = mod(n, plot_interval)
-                collectto!(fill!(view(tpointbuffer, :, 1+nmod), NaN), view(path.agepoints, Base.OneTo(npoints)), path.boundary.agepoints, path.constraint.agepoints)
-                collectto!(fill!(view(Tpointbuffer, :, 1+nmod), NaN), view(path.Tpoints, Base.OneTo(npoints)), path.boundary.Tpoints, path.constraint.Tpoints)
-                lldistburnin[n] = ll
-                if nmod == 0
-                    (A, xc, yc) = image_from_paths!(imgcounts, tpointbuffer, Tpointbuffer; xrange=boundary.agepoints, yrange=boundary.T₀)
-                    h = heatmap(xc, yc, A, colormap=:viridis, clims=(0, nanpctile(A,99.5)),
-                        framestyle=:box,
-                        xlabel="Time [Ma]", 
-                        ylabel="Temperature [°C]", 
-                        colorbar_title="Number of paths",
-                        title="Burn-in: $n of $burnin steps",
-                        minorticks=true,
-                        tickdir=:out,
-                        xflip=true,
-                        yflip=true,
-                    )
-                    plot!(h, path.constraint, lw=1, linecolor=:red, legend=:none, xlims=xlims(h), ylims=ylims(h))
-                    x = 1:ceil(Int, n/50000):n
-                    l = plot(x, view(lldistburnin, x),
-                        framestyle=:box,
-                        xlims=(0,burnin),
-                        xlabel="Step number", 
-                        ylabel="Log likelihood", 
-                        label="",
-                    )
-                    display(plot(h,l, layout=grid(2, 1, heights=[0.7,0.3]), size=(600,650)))
-                end
-            end
+            # Optionally follow the inversion, e.g. to plot t-T paths live (see `liveplot`)
+            callback((; stage=:burnin, n, nsteps=burnin, ll, npoints, path))
         end
         finish!(bprogress)
 
@@ -221,8 +167,6 @@
         # Prepare and run collection
         progress = Progress(nsteps, desc="MCMC collection ($(nsteps) steps):")
         progress_interval = ceil(Int,sqrt(nsteps))
-        plot_interval = max(progress_interval, ceil(Int, nsteps/maxplotscollection)) # Cap number of plots
-        liveplot && fill!(imgcounts, 0)
         for n = 1:nsteps
             @label crestart
 
@@ -297,32 +241,8 @@
             # Update progress meter every `progress_interval` steps
             (mod(n, progress_interval) == 0) && update!(progress, n)
 
-            # Optionally update t-T plot
-            if liveplot && mod(n, plot_interval) == 0
-                new = (n-plot_interval+1):n
-                (A, xc, yc) = image_from_paths!(imgcounts, tpointdist[:,new], Tpointdist[:,new]; xrange=boundary.agepoints, yrange=boundary.T₀)
-                h = heatmap(xc, yc, A, colormap=:viridis, clims=(0, nanpctile(A,99.5)),
-                    framestyle=:box,
-                    xlabel="Time [Ma]",
-                    ylabel="Temperature [°C]",
-                    colorbar_title="Number of paths",
-                    title="Collection: $n of $nsteps steps",
-                    minorticks=true,
-                    tickdir=:out,
-                    xflip=true,
-                    yflip=true,
-                )
-                plot!(h, path.constraint, lw=1, linecolor=:red, legend=:none, xlims=xlims(h), ylims=ylims(h))
-                x = 1:ceil(Int, n/50000):n
-                l = plot(x, view(lldist, x),
-                    framestyle=:box,
-                    xlims=(0,nsteps),
-                    xlabel="Step number", 
-                    ylabel="Log likelihood", 
-                    label="",
-                )
-                display(plot(h,l, layout=grid(2, 1, heights=[0.7,0.3]), size=(600,650)))
-            end
+            # Optionally follow the inversion, e.g. to plot t-T paths live (see `liveplot`)
+            callback((; stage=:collection, n, nsteps, ll, npoints, path))
         end
         finish!(progress)
 
@@ -346,10 +266,8 @@
     MCMC_varkinetics(chrons::AbstractVector{<:Chronometer}, damodels::AbstractVector{<:Model}, params::NamedTuple, boundary::Boundary, [constraint::Constraint], [detail::DetailInterval]; 
         rp::RegionalParameters = RegionalParameters(),
         rng::AbstractRNG = Random.default_rng(),
-        liveplot::Bool = false, 
-        maxplots::Int = 512, 
-        maxplotsburnin::Int = maxplots÷2, 
-        maxplotscollection::Int = maxplots÷2, 
+        callback = Returns(nothing),
+    )
     ```
     Markov chain Monte Carlo time-Temperature inversion of the thermochronometric chrons 
     specified as a vector `chrons` of `Chronometer` objects (`ZirconHe`, `ApatiteHe`, 
@@ -357,6 +275,11 @@
     with variable diffusion kinetics.
 
     Returns a `TTResult` object containing posterior time-temperature paths,
+
+    `callback` is called after each step, of the burn-in and of the collection, with a named tuple of the `stage`
+    (`:burnin` or `:collection`), the step `n` of `nsteps`, the log likelihood `ll`, the number of model points `npoints`
+    and the current t-T `path`, which it must not modify. To plot the t-T paths live, load Plots and give
+    `callback = liveplot()`.
     and a `KineticResult` object containing the posterior kinetic parameters.
 
     See also `MCMC` for a variant with constant diffusion kinetics.
@@ -373,11 +296,8 @@
     function MCMC_varkinetics(chrons::AbstractVector{<:Chronometer{T}}, damodels::AbstractVector{<:Model{T}}, params::NamedTuple, boundary::Boundary{T}, constraint::Constraint{T}=Constraint(T), detail::DetailInterval{T}=DetailInterval(T); 
             rp::RegionalParameters{T} = RegionalParameters{T}(),
             rng::AbstractRNG = Random.default_rng(),
-            liveplot::Bool = false, 
-            maxplots::Int = 512, 
-            maxplotsburnin::Int = maxplots÷2, 
-            maxplotscollection::Int = maxplots÷2, 
-        ) where T <: AbstractFloat
+            callback::F = Returns(nothing),
+        ) where {T <: AbstractFloat, F}
         # Process inputs
         burnin = (haskey(params, :burnin) ? params.burnin : 5*10^5)::Int
         nsteps = (haskey(params, :nsteps) ? params.nsteps : 10^6)::Int
@@ -405,24 +325,7 @@
         λannealing = T(haskey(params, :λannealing) ? params.λannealing : 7/burnin)::T
         redegastracer = true # Required when we are co-inverting for diffusion parameters in _varkinetics inversions
 
-        # See what minerals we have
-        (any(x->isa(x, Union{ZirconHe, PlanarZirconHe}), chrons)) && @info "Inverting for He ages of $(count(x->isa(x, Union{ZirconHe, PlanarZirconHe}), chrons)) zircons"
-        (any(x->isa(x, ApatiteHe), chrons)) && @info "Inverting for He ages of $(count(x->isa(x, ApatiteHe), chrons)) apatites"
-        (any(x->isa(x, SphericalHe), chrons)) && @info "Inverting for He ages of $(count(x->isa(x, SphericalHe), chrons)) generic spherical He chronometers"
-        (any(x->isa(x, PlanarHe), chrons)) && @info "Inverting for He ages of $(count(x->isa(x, PlanarHe), chrons)) generic planar slab He chronometers"
-        (any(x->isa(x, ZirconFT), chrons)) && @info "Inverting for fission track ages of $(count(x->isa(x, ZirconFT), chrons)) zircons"
-        (any(x->isa(x, MonaziteFT), chrons)) && @info "Inverting for fission track ages of $(count(x->isa(x, MonaziteFT), chrons)) monazites"
-        (any(x->isa(x, ApatiteFT), chrons)) && @info "Inverting for fission track ages of $(count(x->isa(x, ApatiteFT), chrons)) apatites"
-        (any(x->isa(x, ApatiteTrackLengthOriented), chrons)) && @info "Inverting for track lengths of $(count(x->isa(x, ApatiteTrackLengthOriented), chrons)) oriented apatite fission tracks"
-        (any(x->isa(x, ApatiteTrackLength), chrons)) && @info "Inverting for track lengths of $(count(x->isa(x, ApatiteTrackLength), chrons)) apatite fission tracks"
-        (any(x->isa(x, VitriniteRo), chrons)) && @info "Inverting for vitrinite reflectance of $(count(x->isa(x, VitriniteRo), chrons)) samples"
-        (any(x->isa(x, ZirconTrackLength), chrons)) && @info "Inverting for track lengths of $(count(x->isa(x, ZirconTrackLength), chrons)) zircon fission tracks"
-        (any(x->isa(x, MonaziteTrackLength), chrons)) && @info "Inverting for track lengths of $(count(x->isa(x, MonaziteTrackLength), chrons)) monazite fission tracks"
-        (any(x->isa(x, SphericalAr), chrons)) && @info "Inverting for Ar ages of $(count(x->isa(x, SphericalAr), chrons)) generic spherical Ar chronometers"
-        (any(x->isa(x, PlanarAr), chrons)) && @info "Inverting for Ar ages of $(count(x->isa(x, PlanarAr), chrons)) generic planar slab Ar chronometers"
-        (any(x->isa(x, SingleDomain{<:AbstractFloat, <:HeliumSample}), chrons)) && @info "Inverting for ages of $(count(x->isa(x, SingleDomain{<:AbstractFloat, <:HeliumSample}), chrons)) step heating He-4/He-3 chronometers"
-        (any(x->isa(x, SingleDomain{<:AbstractFloat, <:ArgonSample}), chrons)) && @info "Inverting for ages of $(count(x->isa(x, SingleDomain{<:AbstractFloat, <:ArgonSample}), chrons)) step heating Ar-40/Ar-39 chronometers"
-        (any(x->isa(x, MultipleDomain), chrons)) && @info "Inverting for ages of $(count(x->isa(x, MultipleDomain), chrons)) multiple domain diffusion chronometers"
+        log_chronometers(chrons)
 
         # Struct to hold t-T path proposals and related variables
         path = TTPath(agesteps, constraint, boundary, detail, maxpoints)
@@ -458,13 +361,6 @@
         # Prepare and run burnin
         bprogress = Progress(burnin, desc="MCMC burn-in ($(burnin) steps)")
         progress_interval = ceil(Int,sqrt(burnin))
-        plot_interval = max(progress_interval, ceil(Int, burnin/maxplotsburnin)) # Cap number of plots
-        if liveplot # Optionally prepare to plot t-T paths
-            imgcounts = zeros(200, 300)
-            tpointbuffer = fill(T(NaN), totalpoints, plot_interval)
-            Tpointbuffer = fill(T(NaN), totalpoints, plot_interval)
-            lldistburnin = fill(T(NaN), burnin)
-        end
         for n = 1:burnin
             @label brestart
 
@@ -537,37 +433,8 @@
             # Update progress meter every `progress_interval` steps
             (mod(n, progress_interval) == 0) && update!(bprogress, n)
 
-            # Optionally update live t-T plot
-            if liveplot
-                nmod = mod(n, plot_interval)
-                collectto!(fill!(view(tpointbuffer, :, 1+nmod), NaN), view(path.agepoints, Base.OneTo(npoints)), path.boundary.agepoints, path.constraint.agepoints)
-                collectto!(fill!(view(Tpointbuffer, :, 1+nmod), NaN), view(path.Tpoints, Base.OneTo(npoints)), path.boundary.Tpoints, path.constraint.Tpoints)
-                lldistburnin[n] = ll
-                if nmod == 0
-                    (A, xc, yc) = image_from_paths!(imgcounts, tpointbuffer, Tpointbuffer; xrange=boundary.agepoints, yrange=boundary.T₀)
-                    h = heatmap(xc, yc, A, colormap=:viridis, clims=(0, nanpctile(A,99.5)),
-                        framestyle=:box,
-                        xlabel="Time [Ma]", 
-                        ylabel="Temperature [°C]", 
-                        colorbar_title="Number of paths",
-                        title="Burn-in: $n of $burnin steps",
-                        minorticks=true,
-                        tickdir=:out,
-                        xflip=true,
-                        yflip=true,
-                    )
-                    plot!(h, path.constraint, lw=1, linecolor=:red, legend=:none, xlims=xlims(h), ylims=ylims(h))
-                    x = 1:ceil(Int, n/50000):n
-                    l = plot(x, view(lldistburnin, x),
-                        framestyle=:box,
-                        xlims=(0,burnin),
-                        xlabel="Step number", 
-                        ylabel="Log likelihood", 
-                        label="",
-                    )
-                    display(plot(h,l, layout=grid(2, 1, heights=[0.7,0.3]), size=(600,650)))
-                end
-            end
+            # Optionally follow the inversion, e.g. to plot t-T paths live (see `liveplot`)
+            callback((; stage=:burnin, n, nsteps=burnin, ll, npoints, path))
         end
         finish!(bprogress)
 
@@ -586,8 +453,6 @@
         # Prepare and run collection
         progress = Progress(nsteps, desc="MCMC collection ($(nsteps) steps):")
         progress_interval = ceil(Int,sqrt(nsteps))
-        plot_interval = max(progress_interval, ceil(Int, nsteps/maxplotscollection)) # Cap number of plots
-        liveplot && fill!(imgcounts, 0)
         for n = 1:nsteps
             @label crestart
 
@@ -676,32 +541,8 @@
             # Update progress meter every `progress_interval` steps
             (mod(n, progress_interval) == 0) && update!(progress, n)
 
-            # Optionally update live t-T plot
-            if liveplot && mod(n, plot_interval) == 0
-                new = (n-plot_interval+1):n
-                (A, xc, yc) = image_from_paths!(imgcounts, tpointdist[:,new], Tpointdist[:,new]; xrange=boundary.agepoints, yrange=boundary.T₀)
-                h = heatmap(xc, yc, A, colormap=:viridis, clims=(0, nanpctile(A,99.5)),
-                    framestyle=:box,
-                    xlabel="Time [Ma]", 
-                    ylabel="Temperature [°C]", 
-                    colorbar_title="Number of paths",
-                    title="Collection: $n of $nsteps steps",
-                    minorticks=true,
-                    tickdir=:out,
-                    xflip=true,
-                    yflip=true,
-                )
-                plot!(h, path.constraint, lw=1, linecolor=:red, legend=:none, xlims=xlims(h), ylims=ylims(h))
-                x = 1:ceil(Int, n/50000):n
-                l = plot(x, view(lldist, x),
-                    framestyle=:box,
-                    xlims=(0,nsteps),
-                    xlabel="Step number", 
-                    ylabel="Log likelihood", 
-                    label="",
-                )
-                display(plot(h,l, layout=grid(2, 1, heights=[0.7,0.3]), size=(600,650)))
-            end
+            # Optionally follow the inversion, e.g. to plot t-T paths live (see `liveplot`)
+            callback((; stage=:collection, n, nsteps, ll, npoints, path))
         end
         finish!(progress)
 
@@ -756,4 +597,49 @@
             kwargs...,
         )
         image_from_paths!(tT.tpointdist, tT.Tpointdist; xresolution, yresolution, xrange, yrange, kwargs...)
+    end
+
+    # The messages at the start of an inversion, on what the chronometers are. They are made small: the types of the elements of `chrons` can be many (a union of all the kinds that there are), and code that
+    # asks about each of them for each message (`count(x->isa(x, T), chrons)` seventeen times, and an `@info` each) was larger than all the rest of `MCMC` together, which is more than a browser accepts as a
+    # function when it is compiled to WebAssembly. So the chronometers are counted by one loop (each `isa` is a constant for the type of an element), and the messages are one `@info`, in a function that the others call
+    @noinline report_chronometers(what, n, kind) = @info "Inverting for $what of $n $kind"
+    @noinline function log_chronometers(chrons)
+        n = zeros(Int, 17)
+        for c in chrons
+            n[1] += c isa Union{ZirconHe, PlanarZirconHe}
+            n[2] += c isa ApatiteHe
+            n[3] += c isa SphericalHe
+            n[4] += c isa PlanarHe
+            n[5] += c isa ZirconFT
+            n[6] += c isa MonaziteFT
+            n[7] += c isa ApatiteFT
+            n[8] += c isa ApatiteTrackLengthOriented
+            n[9] += c isa ApatiteTrackLength
+            n[10] += c isa VitriniteRo
+            n[11] += c isa ZirconTrackLength
+            n[12] += c isa MonaziteTrackLength
+            n[13] += c isa SphericalAr
+            n[14] += c isa PlanarAr
+            n[15] += c isa SingleDomain{<:AbstractFloat, <:HeliumSample}
+            n[16] += c isa SingleDomain{<:AbstractFloat, <:ArgonSample}
+            n[17] += c isa MultipleDomain
+        end
+        n[1] > 0 && report_chronometers("He ages", n[1], "zircons")
+        n[2] > 0 && report_chronometers("He ages", n[2], "apatites")
+        n[3] > 0 && report_chronometers("He ages", n[3], "generic spherical He chronometers")
+        n[4] > 0 && report_chronometers("He ages", n[4], "generic planar slab He chronometers")
+        n[5] > 0 && report_chronometers("fission track ages", n[5], "zircons")
+        n[6] > 0 && report_chronometers("fission track ages", n[6], "monazites")
+        n[7] > 0 && report_chronometers("fission track ages", n[7], "apatites")
+        n[8] > 0 && report_chronometers("track lengths", n[8], "oriented apatite fission tracks")
+        n[9] > 0 && report_chronometers("track lengths", n[9], "apatite fission tracks")
+        n[10] > 0 && report_chronometers("vitrinite reflectance", n[10], "samples")
+        n[11] > 0 && report_chronometers("track lengths", n[11], "zircon fission tracks")
+        n[12] > 0 && report_chronometers("track lengths", n[12], "monazite fission tracks")
+        n[13] > 0 && report_chronometers("Ar ages", n[13], "generic spherical Ar chronometers")
+        n[14] > 0 && report_chronometers("Ar ages", n[14], "generic planar slab Ar chronometers")
+        n[15] > 0 && report_chronometers("ages", n[15], "step heating He-4/He-3 chronometers")
+        n[16] > 0 && report_chronometers("ages", n[16], "step heating Ar-40/Ar-39 chronometers")
+        n[17] > 0 && report_chronometers("ages", n[17], "multiple domain diffusion chronometers")
+        return nothing
     end

@@ -1,9 +1,10 @@
-using Thermochron
+using Thermochron, Plots
 using LinearAlgebra, Statistics
 using Test
 
 const GROUP = get(ENV, "GROUP", "All")
-liveplot = GROUP == "All" || GROUP == "Plot"
+liveplotting = GROUP == "All" || GROUP == "Plot"
+callback = liveplotting ? liveplot() : Returns(nothing)
 
 # Ensure reproducible results
 using Random

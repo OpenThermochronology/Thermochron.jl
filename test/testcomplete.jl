@@ -281,7 +281,7 @@
 
     # Run Markov Chain
     @time "\nCompiling MCMC" MCMC(data, params, boundary, unconf)
-    @time "\nRunning MCMC" tT = MCMC(data, params, boundary, unconf; liveplot)
+    @time "\nRunning MCMC" tT = MCMC(data, params, boundary, unconf; callback)
 
     @test tT isa Thermochron.TTResult
     @test length(tT) == 350
@@ -399,7 +399,7 @@
 
     # Run Markov Chain
     @time "\nCompiling MCMC_varkinetics" MCMC_varkinetics(data, params, boundary, unconf)
-    @time "\nRunning MCMC_varkinetics" tT, kinetics = MCMC_varkinetics(data, params, boundary, unconf; liveplot)
+    @time "\nRunning MCMC_varkinetics" tT, kinetics = MCMC_varkinetics(data, params, boundary, unconf; callback)
 
     @test tT isa Thermochron.TTResult
     @test length(tT) == 350
@@ -483,7 +483,7 @@
         agemax = 1000, # Oldest end of detail interval
         minpoints = 3, # Minimum number of points in detail interval
     )
-    @time "\nMCMC with Detail interval" tT = MCMC(data, params, boundary, unconf, detail; liveplot)
+    @time "\nMCMC with Detail interval" tT = MCMC(data, params, boundary, unconf, detail; callback)
 
     @test isa(tT.Tpointdist, AbstractMatrix)
     @test nanmaximum(tT.Tpointdist) <= params.Tinit
@@ -520,7 +520,7 @@
 
 ## --- MCMC_varkinetics with Detail interval
 
-    @time "\nMCMC_varkinetics with Detail interval" tT, kinetics = MCMC_varkinetics(data, params, boundary, unconf, detail; liveplot)
+    @time "\nMCMC_varkinetics with Detail interval" tT, kinetics = MCMC_varkinetics(data, params, boundary, unconf, detail; callback)
 
     @test isa(tT.Tpointdist, AbstractMatrix)
     @test nanmaximum(tT.Tpointdist) <= params.Tinit
@@ -597,7 +597,7 @@
         Tdist =   [   Uniform(0,50),],  # [C] Temperature distribution
     )
 
-    @time "\nMCMC with Detail interval & dynamicjumping" tT = MCMC(data, params, boundary, unconf, detail; liveplot)
+    @time "\nMCMC with Detail interval & dynamicjumping" tT = MCMC(data, params, boundary, unconf, detail; callback)
 
     @test isa(tT.Tpointdist, AbstractMatrix)
     @test nanmaximum(tT.Tpointdist) <= params.Tinit
@@ -634,7 +634,7 @@
 
 ## --- MCMC_varkinetics with Detail interval & dynamicjumping
 
-    @time "\nMCMC_varkinetics with Detail interval & dynamicjumping" tT, kinetics = MCMC_varkinetics(data, params, boundary, unconf, detail; liveplot)
+    @time "\nMCMC_varkinetics with Detail interval & dynamicjumping" tT, kinetics = MCMC_varkinetics(data, params, boundary, unconf, detail; callback)
 
     @test isa(tT.Tpointdist, AbstractMatrix)
     @test nanmaximum(tT.Tpointdist) <= params.Tinit
