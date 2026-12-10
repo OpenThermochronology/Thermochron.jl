@@ -1,0 +1,11 @@
+[deps]
+StaticRuntime = "d747b762-a330-4f6e-bc20-fedef305c130"
+Thermochron = "b9a8379e-ee1a-4388-b7ca-7852af1cef08"
+
+[sources]
+StaticRuntime = {url = "https://github.com/brenhinkeller/StaticRuntime.jl", rev = "main"}
+Thermochron = {path = "../.."}
+
+# `@turbo` would write kernels for the machine that compiles, not for WebAssembly
+[preferences.Thermochron]
+turbo = false

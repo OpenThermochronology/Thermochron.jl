@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Thermochron time-temperature inversion, with variable kinetics</title>
+<style>
+  body { font-family: system-ui, sans-serif; margin: 0 auto; max-width: 900px; padding: 16px; }
+  textarea { width: 100%; box-sizing: border-box; font-family: ui-monospace, monospace; white-space: pre; }
+  canvas { width: 100%; height: auto; display: block; }
+  .plot { position: relative; }
+  #overlay { position: absolute; left: 0; top: 0; cursor: crosshair; touch-action: none; }
+  fieldset { border: 1px solid #ccc; margin: 12px 0; }
+  #boxes input { width: 6em; }
+  .controls { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+  .controls input[type=number] { width: 7em; }
+  #status { white-space: pre-wrap; font-family: ui-monospace, monospace; }
+  progress { width: 100%; }
+  .pair { display: flex; gap: 8px; } .pair canvas { width: 50%; }
+  .grid { display: flex; flex-wrap: wrap; gap: 10px; } .grid figure { margin: 0; } .grid canvas { width: 280px; height: auto; border: 1px solid #ddd; } figcaption { font-size: 13px; text-align: center; }
+  table { border-collapse: collapse; } td, th { padding: 2px 10px; text-align: right; } td:first-child, th:first-child { text-align: left; }
+</style>
+</head>
+<body data-library="build/thermochron-varkinetics.worker.mjs" data-call="invert_varkinetics">
+<h1>Time-temperature inversion, with the kinetics inverted for too</h1>
+<p><em>Full inversion, including diffusion and annealing kinetics.  Compare: <a href="constkinetics.html"> constkinetics </a> for an inversion with kinetics kept constant.</em></p>
+<p>(U-Th)/He ages of zircons, apatites and (with their diffusion kinetics) other minerals, and fission track ages and lengths of apatites, zircons and monazites, inverted for their thermal history by Markov chain Monte Carlo with
+Thermochron.jl, compiled to WebAssembly. Everything is calculated in your browser: no internet connection should be required after the page is loaded. Edit the
+table or load a CSV file with the same column names as the example datasets of Thermochron. The diffusion kinetics of the He ages (and the radiation damage that slows the diffusion of He in zircons and apatites) are inverted for with the thermal history, with the uncertainties that their models have (<code>MCMC_varkinetics</code>), and what the data say of them is shown below.</p>
+<textarea id="data" rows="11" spellcheck="false"></textarea>
+<p class="controls">
+  <label>Load a CSV file <input type="file" id="file" accept=".csv,.txt"></label>
+  <label>Example <select id="example"><option value="minnesota.csv">He ages (Minnesota)</option><option value="manitoba.csv">He and fission track data (Manitoba)</option></select></label>
+</p>
+<fieldset>
+  <legend>Boundary temperatures (°C)</legend>
+  <p class="controls">
+    Present: between <input type="number" id="nowLo" value="0"> and <input type="number" id="nowHi" value="20">
+  </p>
+  <p class="controls">
+    At the oldest crystallization age: between <input type="number" id="startLo" value="300"> and <input type="number" id="startHi" value="400">
+  </p>
+</fieldset>
+<fieldset>
+  <legend>Constraint boxes</legend>
+  <p>Every t-T path has to pass through each box. Drag on the plot below to draw one, or add one and type its limits.</p>
+  <table id="boxes"></table>
+  <p><button id="add" type="button">Add a box</button></p>
+</fieldset>
+<p class="controls">
+  <label>Burn-in steps <input type="number" id="burnin" value="50000" min="1000" step="25000"></label>
+  <label>Collection steps <input type="number" id="nsteps" value="50000" min="1000" step="25000"></label>
+  <label>Time steps <input type="number" id="resolution" value="100" min="50" max="500" step="50"></label>
+  <label>Seed <input type="number" id="seed" value="1" min="0" step="1"></label>
+</p>
+<p class="controls"><button id="run">Run</button> <button id="stop" disabled>Stop</button>
+  <button id="savePlot" disabled>Download the plot</button> <button id="saveFigure" disabled>Download the figure (SVG)</button> <button id="saveFigurePng" disabled>(PNG)</button> <button id="saveSummary" disabled>Download the median and interval (CSV)</button> <button id="saveValues" disabled>Download the model values</button></p>
+<progress id="bar" value="0" max="1"></progress>
+<p id="status">The defaults are 50,000 steps each of burn-in and collection (~minutes of runtime for most datasets). A real inversion generally wants more than 500,000 of each (hours).</p>
+<h2 id="title">t-T paths</h2>
+<p class="controls"><label><input type="checkbox" id="summary" checked> Show the median and the 95% interval of the temperature (white lines)</label></p>
+<div class="plot"><canvas id="paths" width="860" height="520"></canvas><canvas id="overlay" width="860" height="520"></canvas></div>
+<h2>Log likelihood</h2>
+<canvas id="ll" width="860" height="200"></canvas>
+<div id="ages"></div>
+<h2>Fit to the ages</h2>
+<p>The model ages (the mean of the collection, with its 2σ) against the observed ones (2σ), and the He ages against their eU. The dashed line is where they are equal.</p>
+<div class="pair"><canvas id="fitAges" width="430" height="400"></canvas><canvas id="fitEU" width="430" height="400"></canvas></div>
+
+<h2>Kinetics</h2>
+<p>What the data say of the parameters of the kinetic models: each histogram is of the steps of the collection, with the mean (dashed) and the limits that 95% of them are between (shaded), and the values
+below it. A parameter that the data do not constrain stays as the model has it (its prior). The kinetic parameters are only proposed in a few of the steps, and few of the proposals are accepted, so after a run as short as the default one the histograms have few different values in them: a result to rely on needs many more steps.</p>
+<p class="controls"><button id="saveKinetics" disabled>Download the kinetics (CSV)</button></p>
+<div id="kinetics"></div>
+
+<script type="module" src="page.js"></script>
+</body>
+</html>
