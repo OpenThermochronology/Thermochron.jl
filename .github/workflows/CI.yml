@@ -52,6 +52,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v2
+      # The inversion page, compiled to WebAssembly (needs Julia 1.14, of which there is only a prerelease so far)
+      - uses: julia-actions/setup-julia@v2
+        with:
+          version: 'pre'
+      - run: julia --project=docs/web -e 'using Pkg; Pkg.instantiate()'
+      - run: julia --project=docs/web docs/web/build.jl docs/src/inversion
       - uses: julia-actions/setup-julia@v1
         with:
           version: '1'
