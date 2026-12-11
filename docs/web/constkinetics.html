@@ -25,7 +25,7 @@
 <p><em>With diffusion and annealing kinetics kept constant. Compare <a href="varkinetics.html">varkinetics</a> for the full inversion.</em></p>
 <p>This page runs the MCMC inversion code of <a href="https://github.com/OpenThermochronology/Thermochron.jl">Thermochron.jl</a>, compiled from Julia to WebAssembly (wasm) by <a href=https://github.com/brenhinkeller/StaticRuntime.jl>StaticRuntime.jl</a>.
 Everything runs directly in your browser: no internet connection is be required after the page is loaded!</p>
-<p>Currently supports: (U-Th)/He ages of zircons, apatites and generic spherical He chronometers, as well as apatite, monazite, and zircon fission track.</p>
+<p>Currently supports: zircon and apatite (U-Th)/He; generic spherical or slab (planar) He and Ar chronometers (given known diffusion kinetics); and apatite, monazite, and zircon fission track chronometers.</p>
 <p>Edit the table below or load a CSV file to continue; column names should be as in Thermochron.jl examples (e.g. `examples/generic.csv`).</p>
 <textarea id="data" rows="11" spellcheck="false"></textarea>
 <p class="controls">
@@ -49,7 +49,7 @@ Everything runs directly in your browser: no internet connection is be required 
 </fieldset>
 <p class="controls">
   <label>Burn-in steps <input type="number" id="burnin" value="50000" min="1000" step="25000"></label>
-  <label>Collection steps <input type="number" id="nsteps" value="50000" min="1000" step="25000"></label>
+  <label>Collection steps <input type="number" id="nsteps" value="150000" min="1000" step="25000"></label>
   <label>Time steps <input type="number" id="resolution" value="100" min="50" max="500" step="50"></label>
   <label>Seed <input type="number" id="seed" value="1" min="0" step="1"></label>
 </p>

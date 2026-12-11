@@ -26,7 +26,7 @@ function fields(line) {
 // the kinds of data of `build.jl`
 const ZIRCON_HE = 0, APATITE_HE = 1, APATITE_FT = 2, TRACK_LENGTH = 3, ORIENTED_TRACK_LENGTH = 4;
 const ZIRCON_FT = 5, ZIRCON_TRACK_LENGTH = 6, MONAZITE_FT = 7, MONAZITE_TRACK_LENGTH = 8;
-const SPHERICAL_HE = 9;
+const SPHERICAL_HE = 9, PLANAR_HE = 10, SPHERICAL_AR = 11, PLANAR_AR = 12;
 // the stopping power of a mineral for alpha particles, as `alphastoppingpower` of Thermochron has it (`NaN`, for a mineral that is not here: its average, which Thermochron uses and warns of)
 const STOPPING_POWER = {
   apatite: 1.0, zircon: 1.2082235609872582, titanite: 1.076593548244311, sphene: 1.076593548244311, monazite: 1.1633813225022829, xenotime: 1.2369421530297124,
@@ -40,7 +40,10 @@ const AGES = new Map([
   [APATITE_FT, { measurement: 'fission track age (Ma)', name: 'apatite FT', color: '#1b9e77' }],
   [ZIRCON_FT, { measurement: 'fission track age (Ma)', name: 'zircon FT', color: '#7570b3' }],
   [MONAZITE_FT, { measurement: 'fission track age (Ma)', name: 'monazite FT', color: '#e7298a' }],
-  [SPHERICAL_HE, { measurement: 'He age (Ma)', name: 'other He', color: '#a6761d' }],
+  [SPHERICAL_HE, { measurement: 'He age (Ma)', name: 'other He, sphere', color: '#a6761d' }],
+  [PLANAR_HE, { measurement: 'He age (Ma)', name: 'other He, slab', color: '#8c510a' }],
+  [SPHERICAL_AR, { measurement: 'Ar age (Ma)', name: 'Ar, sphere', color: '#666666' }],
+  [PLANAR_AR, { measurement: 'Ar age (Ma)', name: 'Ar, slab', color: '#17becf' }],
 ]);
 const LENGTHS = new Map([[TRACK_LENGTH, 'track lengths'], [ORIENTED_TRACK_LENGTH, 'c-axis projected track lengths'], [ZIRCON_TRACK_LENGTH, 'zircon track lengths'], [MONAZITE_TRACK_LENGTH, 'monazite track lengths']]);
 
@@ -91,14 +94,30 @@ function parse(text) {
       checkAge(he, heSigma);
       add(mineral === 'zircon' ? ZIRCON_HE : APATITE_HE, he, heSigma, { ...none, ...grain() });
     }
-    // He of any other mineral, in a sphere, with the diffusion kinetics that are given (D0 [cm^2/s] and Ea [kJ/mol], and the log sigma of each, if it is known)
-    if (mineral !== 'zircon' && mineral !== 'apatite' && !Number.isNaN(he)) {
-      checkAge(he, heSigma);
+    // the geometry of a grain of another mineral: a sphere, or a slab (planar)
+    const geometry = text('geometry').toLowerCase(), planar = geometry === 'slab' || geometry === 'planar';
+    const checkGeometry = () => { if (!planar && geometry !== '' && geometry !== 'spherical') throw new Error(`${name}: the geometry has to be spherical or slab (planar), and not "${text('geometry')}".`); };
+    // the diffusion kinetics that are given for the He or Ar of another mineral: D0 [cm^2/s] and Ea [kJ/mol], and the log sigma of each, if it is known
+    const diffusion = (what) => {
       const D0 = number('D0 [cm^2/s]'), Ea = number('Ea [kJ/mol]'), D0LogSigma = number('D0_logsigma'), EaLogSigma = number('Ea_logsigma');
-      if (!(D0 > 0 && Ea > 0)) throw new Error(`${name}: the He of ${mineral ? `a ${mineral}` : 'a mineral that is not a zircon or an apatite'} needs its diffusion kinetics: D0 [cm^2/s] and Ea [kJ/mol], both positive.`);
+      if (!(D0 > 0 && Ea > 0)) throw new Error(`${name}: the ${what} of ${mineral ? `a ${mineral}` : 'a mineral'} needs its diffusion kinetics: D0 [cm^2/s] and Ea [kJ/mol], both positive.`);
       if (D0LogSigma < 0 || EaLogSigma < 0) throw new Error(`${name}: the log sigmas of D0 and Ea cannot be negative.`);
-      if (['slab', 'planar'].includes(text('geometry').toLowerCase())) throw new Error(`${name}: only grains that are spheres are read (the geometry is "${text('geometry')}").`);
-      add(SPHERICAL_HE, he, heSigma, { ...none, ...grain(), kinetics: [D0, Ea, D0LogSigma, EaLogSigma, STOPPING_POWER[mineral] ?? NaN] });
+      return [D0, Ea, D0LogSigma, EaLogSigma];
+    };
+    // He of any other mineral, in a sphere or a slab
+    if (mineral !== 'zircon' && mineral !== 'apatite' && !Number.isNaN(he)) {
+      checkAge(he, heSigma); checkGeometry();
+      add(planar ? PLANAR_HE : SPHERICAL_HE, he, heSigma, { ...none, ...grain(), kinetics: [...diffusion('He'), STOPPING_POWER[mineral] ?? NaN] });
+    }
+    // Ar of any mineral, in a sphere or a slab: with its K40 and that of the matrix (16.34 ppm, as Thermochron has, and none) where the U238 and its matrix go
+    const ar = number('raw Ar age [Ma]'), arSigma = number('raw Ar age sigma [Ma]');
+    if (!Number.isNaN(ar)) {
+      checkAge(ar, arSigma); checkGeometry();
+      const halfwidth = number('halfwidth [um]');
+      if (!(halfwidth >= 5 && halfwidth <= 1000)) throw new Error(`${name}: the halfwidth has to be between 5 and 1000 um.`);
+      const K40 = number('K40 [ppm]'), K40Matrix = number('K40_matrix [ppm]');
+      if (K40 < 0 || K40Matrix < 0) throw new Error(`${name}: the K40 cannot be negative.`);
+      add(planar ? PLANAR_AR : SPHERICAL_AR, ar, arSigma, { halfwidth: [halfwidth], concentrations: [Number.isNaN(K40) ? 16.34 : K40, 0, 0, Number.isNaN(K40Matrix) ? 0 : K40Matrix, 0, 0], kinetics: [...diffusion('Ar'), NaN] });
     }
 
     const ft = number('FT age [Ma]'), ftSigma = number('FT age sigma [Ma]'), length = number('track length [um]');
@@ -135,7 +154,7 @@ function parse(text) {
     }
     if (used.length === before) skipped.push(name);
   });
-  if (!used.length) throw new Error('There is nothing to invert: no He age of a zircon or apatite, and no fission track age or length of an apatite, a zircon or a monazite.');
+  if (!used.length) throw new Error('There is nothing to invert: no He age, no Ar age, and no fission track age or length of an apatite, a zircon or a monazite.');
   return { used, skipped };
 }
 
@@ -397,7 +416,7 @@ function drawFit({ observed, mean, sigma }) {
   a.ctx.font = '13px system-ui, sans-serif'; a.ctx.textAlign = 'left'; a.ctx.textBaseline = 'middle';
   [...new Set(ages.map((p) => p.m.kind))].forEach((kind, i) => { a.ctx.fillStyle = AGES.get(kind).color; a.ctx.fillRect(MARGIN.left + 10, MARGIN.top + 14 + 18 * i - 4, 8, 8); a.ctx.fillStyle = '#222'; a.ctx.fillText(AGES.get(kind).name, MARGIN.left + 24, MARGIN.top + 14 + 18 * i); });
   // the He ages against the eU: what the observed ages and the model ages do with it (eU is U + 0.238 Th + 0.0083 Sm, as in Thermochron)
-  const he = ages.filter((p) => p.m.kind <= APATITE_HE || p.m.kind === SPHERICAL_HE).map((p) => ({ ...p, eU: p.m.values[5] + 0.238 * p.m.values[6] + 0.0083 * p.m.values[7] }));
+  const he = ages.filter((p) => p.m.kind <= APATITE_HE || p.m.kind === SPHERICAL_HE || p.m.kind === PLANAR_HE).map((p) => ({ ...p, eU: p.m.values[5] + 0.238 * p.m.values[6] + 0.0083 * p.m.values[7] }));
   if (!he.length) return;
   const xmax = 1.05 * Math.max(...he.map((p) => p.eU)) || 1, ymax = 1.05 * Math.max(...he.map((p) => Math.max(p.obs + 2 * p.sObs, p.model + 2 * p.sModel)));
   const b = scatterFrame($('fitEU'), [0, xmax], [0, ymax], 'eU [ppm]', 'He age [Ma]');

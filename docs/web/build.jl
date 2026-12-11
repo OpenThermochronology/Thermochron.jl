@@ -66,17 +66,36 @@ end
 # U238, Th232 and Sm147 [ppm], those of the matrix, and, of apatite fission tracks, dpar [um], F, Cl and OH [apfu] and
 # rmr0 (`NaN` where not measured). Of the track lengths of zircons and monazites the numbers that follow the matrix are the length that the tracks
 # start with [um] and its sigma (`NaN` for the ones that Thermochron has for the mineral). Of the He of another mineral they are D0 [cm^2/s] and Ea [kJ/mol], the log sigmas
-# of each (`NaN`: Thermochron's) and the stopping power of the mineral for alpha particles (`NaN`: the average of the minerals that Thermochron has)
+# of each (`NaN`: Thermochron's) and the stopping power of the mineral for alpha particles (`NaN`: the average of the minerals that Thermochron has). Of the Ar of another mineral they are the same, but the K40 [ppm] and that of the matrix are where the U238 and its matrix are, and there is no stopping power
 const ZIRCON_HE, APATITE_HE, APATITE_FT, TRACK_LENGTH, ORIENTED_TRACK_LENGTH = 0, 1, 2, 3, 4
 const ZIRCON_FT, ZIRCON_TRACK_LENGTH, MONAZITE_FT, MONAZITE_TRACK_LENGTH = 5, 6, 7, 8
-const SPHERICAL_HE = 9 # He of another mineral, in a sphere: its diffusion kinetics are given
+const SPHERICAL_HE, PLANAR_HE = 9, 10 # He of another mineral, in a sphere or a slab: its diffusion kinetics are given
+const SPHERICAL_AR, PLANAR_AR = 11, 12 # Ar of any mineral, in a sphere or a slab: its diffusion kinetics are given, and the K40 [ppm] and that of the matrix are where the U238 and its matrix are
 const NUMBERS = 16
 
 # (concrete types, with the type of the arrays that they hold, so that compiled code knows what a chronometer can be)
 const V = Vector{Float64}
 const Chron = Union{ZirconHe{Float64,V}, ApatiteHe{Float64,V}, ApatiteFT{Float64,V}, ApatiteTrackLength{Float64,V}, ApatiteTrackLengthOriented{Float64,V},
-    ZirconFT{Float64,V}, ZirconTrackLength{Float64,V}, MonaziteFT{Float64,V}, MonaziteTrackLength{Float64,V}, SphericalHe{Float64,V}}
+    ZirconFT{Float64,V}, ZirconTrackLength{Float64,V}, MonaziteFT{Float64,V}, MonaziteTrackLength{Float64,V}, SphericalHe{Float64,V},
+    PlanarHe{Float64,V}, SphericalAr{Float64,V}, PlanarAr{Float64,V}}
 const DamageModel = Union{ZRDAAM{Float64}, RDAAM{Float64}, Ketcham1999FC{Float64}, Yamada2007PC{Float64}, Jones2021FA{Float64}, Diffusivity{Float64}}
+
+# The He and Ar of a mineral that Thermochron does not have, in a sphere or a slab (`C`), and its diffusion kinetics. The log sigmas and the stopping power, where they were not given (`NaN`): what Thermochron has
+# by default, and the mean of the stopping powers of its minerals, as `alphastoppingpower` has for a mineral that it does not know.
+orelse(x, default) = isnan(x) ? default : x
+function generic_he(::Type{C}, data::Ptr{Float64}, i::Int, steps::Vector{Float64}) where {C}
+    value(j) = unsafe_load(data, NUMBERS * (i - 1) + j)
+    return C(; r=value(3), dr=1.0, age=value(4), age_sigma=value(5), stoppingpower=orelse(value(16), 1.189),
+        U238=value(6), Th232=value(7), Sm147=value(8), U238_matrix=value(9), Th232_matrix=value(10), Sm147_matrix=value(11), agesteps=steps)
+end
+function generic_ar(::Type{C}, data::Ptr{Float64}, i::Int, steps::Vector{Float64}) where {C}
+    value(j) = unsafe_load(data, NUMBERS * (i - 1) + j)
+    return C(; r=value(3), dr=1.0, age=value(4), age_sigma=value(5), K40=value(6), K40_matrix=value(9), agesteps=steps)
+end
+function generic_diffusivity(data::Ptr{Float64}, i::Int)
+    value(j) = unsafe_load(data, NUMBERS * (i - 1) + j)
+    return Diffusivity(; D0=value(12), D0_logsigma=orelse(value(14), log(2) / 2), Ea=value(13), Ea_logsigma=orelse(value(15), log(2) / 4))
+end
 
 # The chronometers of the data, and their damage-annealing models
 function chronometers_of(data::Ptr{Float64}, ndata::Int, agesteps::Vector{Float64})
@@ -103,11 +122,17 @@ function chronometers_of(data::Ptr{Float64}, ndata::Int, agesteps::Vector{Float6
             push!(chrons, ApatiteFT(; age=value(i, 4), age_sigma=value(i, 5), dpar, F, Cl, OH, rmr0, agesteps=steps))
             push!(damodels, Ketcham1999FC())
         elseif kind == SPHERICAL_HE
-            # (the log sigmas and the stopping power, where they were not given: what Thermochron has by default, and the mean of the stopping powers of its minerals, as `alphastoppingpower` has for a mineral that it does not know)
-            orelse(x, default) = isnan(x) ? default : x
-            push!(chrons, SphericalHe(; r=value(i, 3), dr=1.0, age=value(i, 4), age_sigma=value(i, 5), stoppingpower=orelse(value(i, 16), 1.189),
-                U238=value(i, 6), Th232=value(i, 7), Sm147=value(i, 8), U238_matrix=value(i, 9), Th232_matrix=value(i, 10), Sm147_matrix=value(i, 11), agesteps=steps))
-            push!(damodels, Diffusivity(; D0=value(i, 12), D0_logsigma=orelse(value(i, 14), log(2) / 2), Ea=value(i, 13), Ea_logsigma=orelse(value(i, 15), log(2) / 4)))
+            push!(chrons, generic_he(SphericalHe, data, i, steps))
+            push!(damodels, generic_diffusivity(data, i))
+        elseif kind == PLANAR_HE
+            push!(chrons, generic_he(PlanarHe, data, i, steps))
+            push!(damodels, generic_diffusivity(data, i))
+        elseif kind == SPHERICAL_AR
+            push!(chrons, generic_ar(SphericalAr, data, i, steps))
+            push!(damodels, generic_diffusivity(data, i))
+        elseif kind == PLANAR_AR
+            push!(chrons, generic_ar(PlanarAr, data, i, steps))
+            push!(damodels, generic_diffusivity(data, i))
         elseif kind == ZIRCON_FT
             push!(chrons, ZirconFT(; age=value(i, 4), age_sigma=value(i, 5), agesteps=steps))
             push!(damodels, Yamada2007PC())
@@ -217,7 +242,11 @@ end
 
 # The posteriors of the parameters of the kinetic models that were varied, as the page is given them: for each model (those that are equal were one) of the kinds that have parameters
 # that the inversion moves. The first of the data that a model is for, and how many data it is for, say which they are
-function report_kinetics(kinetics, damodels)
+# (the models that are equal are one, whatever the geometry of the data that they are for: the label has the kind of data)
+kinetic_label(::Union{SphericalHe, PlanarHe}) = "other He"
+kinetic_label(::Union{SphericalAr, PlanarAr}) = "Ar"
+kinetic_label(::Any) = "other"
+function report_kinetics(kinetics, chrons, damodels)
     dmdist = kinetics.dmdist
     models = unique(damodels)
     steps = 1:max(1, size(dmdist, 2) ÷ 1000):size(dmdist, 2)
@@ -236,8 +265,9 @@ function report_kinetics(kinetics, damodels)
             kinetic(u, "apatite, RDAAM", first_datum, n, "Ea_trap [kJ/mol]", [(dmdist[u, j]::RDAAM).Ea_trap for j in steps])
             kinetic(u, "apatite, RDAAM", first_datum, n, "rmr0", [(dmdist[u, j]::RDAAM).rmr0 for j in steps])
         elseif dm isa Diffusivity
-            kinetic(u, "other He, one domain", first_datum, n, "Ea [kJ/mol]", [(dmdist[u, j]::Diffusivity).Ea for j in steps])
-            kinetic(u, "other He, one domain", first_datum, n, "log10 D0 [cm²/s]", [log10((dmdist[u, j]::Diffusivity).D0) for j in steps])
+            label = string(kinetic_label(chrons[first_datum]), ", one domain")
+            kinetic(u, label, first_datum, n, "Ea [kJ/mol]", [(dmdist[u, j]::Diffusivity).Ea for j in steps])
+            kinetic(u, label, first_datum, n, "log10 D0 [cm²/s]", [log10((dmdist[u, j]::Diffusivity).D0) for j in steps])
         end
     end
     return nothing
@@ -252,7 +282,7 @@ function invert_varkinetics(data::Ptr{Float64}, ndata::Int, boxes::Ptr{Float64},
     result = MCMC_varkinetics(s.chrons, s.damodels, s.params, s.boundary, s.constraint, DetailInterval(); callback=s.callback)
     tT, kinetics = result
     ll = finish(s, tT)
-    report_kinetics(kinetics, s.damodels)
+    report_kinetics(kinetics, s.chrons, s.damodels)
     return ll
 end
 

@@ -7,13 +7,11 @@ Everything runs in the browser of whoever opens the page, which shows the t-T pa
 * `varkinetics.html` is the recommended inversion type; this inverts for the diffusion and annealing kinetics as well as the t-T path (i.e., `Thermochron.MCMC_varkinetics`)
 * `constkinetics.html` keeps the kinetics constant (i.e., `ThermochronMCMC`): it is quicker, and shows the thermal history for the default kinetics.
 
-Either approach currently supports zircon and apatite helium and fission track chronometers, as well as generic spherical helium and monazite fission track.
-
 Each inversion model has its own WebAssembly library (`build/thermochron-varkinetics.wasm` and `build/thermochron.wasm`) and worker (`build/*.worker.mjs`, which `compile_shlib` writes: nothing is written by hand), and they share the rest (`page.js`, which reads the data and draws what the calculation sends).
 
 ## Building and running
 
-Requires Julia 1.14, for StaticRuntime.jl. StaticRuntime is currently taken from its `main` branch (see `Project.toml`). 
+Requires Julia 1.14, for StaticRuntime.jl, which is currently taken from its `main` branch (see `Project.toml`). 
 
 These pages hould be build atutomatically in CI and linked to docs. 
 However, if you wish to compile and test locally:
@@ -48,6 +46,6 @@ here one that sends it to the page, and in `liveplot()` one that draws with Plot
 
 ## Limits
 
-Currently supports only: (U-Th)/He zircon (ZRDAAM) and apatites(RDAAM); He ages of any other mineral in a sphere; fission track ages and lengths of apatite, zircon, and monazite. Performance may lag that of native Julia thermochron.jl
+Currently supports only: (U-Th)/He zircon (ZRDAAM) and apatite (RDAAM); generic spherical and planr He and Ar; and fission track ages and lengths of apatite, zircon, and monazite. Performance may lag that of native Julia Thermochron.jl
 
 Data input format should match that of Thermochron.jl itself.
