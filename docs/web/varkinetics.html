@@ -3,12 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Thermochron time-temperature inversion, with variable kinetics</title>
+<title>Thermochron.jl time-Temperature inversion, with variable kinetics</title>
 <style>
   body { font-family: system-ui, sans-serif; margin: 0 auto; max-width: 900px; padding: 16px; }
   textarea { width: 100%; box-sizing: border-box; font-family: ui-monospace, monospace; white-space: pre; }
   canvas { width: 100%; height: auto; display: block; }
-  .plot { position: relative; }
+  .pathrow { display: flex; align-items: flex-start; } .plot { position: relative; flex: 860 1 0; min-width: 0; } #colorbar { flex: 90 1 0; min-width: 0; } /* (widths in proportion to those of the canvases, so that the bar is as high as the plot) */
   #overlay { position: absolute; left: 0; top: 0; cursor: crosshair; touch-action: none; }
   fieldset { border: 1px solid #ccc; margin: 12px 0; }
   #boxes input { width: 6em; }
@@ -22,11 +22,12 @@
 </style>
 </head>
 <body data-library="build/thermochron-varkinetics.worker.mjs" data-call="invert_varkinetics">
-<h1>Time-temperature inversion, with the kinetics inverted for too</h1>
+<h1>Thermochron.jl time-Temperature inversion: <br> MCMC with variable diffusion and annealing kinetics</h1>
 <p><em>Full inversion, including diffusion and annealing kinetics.  Compare: <a href="constkinetics.html"> constkinetics </a> for an inversion with kinetics kept constant.</em></p>
-<p>(U-Th)/He ages of zircons, apatites and (with their diffusion kinetics) other minerals, and fission track ages and lengths of apatites, zircons and monazites, inverted for their thermal history by Markov chain Monte Carlo with
-Thermochron.jl, compiled to WebAssembly. Everything is calculated in your browser: no internet connection should be required after the page is loaded. Edit the
-table or load a CSV file with the same column names as the example datasets of Thermochron. The diffusion kinetics of the He ages (and the radiation damage that slows the diffusion of He in zircons and apatites) are inverted for with the thermal history, with the uncertainties that their models have (<code>MCMC_varkinetics</code>), and what the data say of them is shown below.</p>
+<p>This page runs the MCMC inversion code of <a href="https://github.com/OpenThermochronology/Thermochron.jl">Thermochron.jl</a>, compiled from Julia to WebAssembly (wasm) by <a href=https://github.com/brenhinkeller/StaticRuntime.jl>StaticRuntime.jl</a>.
+Everything runs directly in your browser: no internet connection is be required after the page is loaded!</p>
+<p>Currently supports: (U-Th)/He ages of zircons, apatites and generic spherical He chronometers, as well as apatite, monazite, and zircon fission track.</p>
+<p>Edit the table below or load a CSV file to continue; column names should be as in Thermochron.jl examples (e.g. `examples/generic.csv`).</p>
 <textarea id="data" rows="11" spellcheck="false"></textarea>
 <p class="controls">
   <label>Load a CSV file <input type="file" id="file" accept=".csv,.txt"></label>
@@ -35,10 +36,10 @@ table or load a CSV file with the same column names as the example datasets of T
 <fieldset>
   <legend>Boundary temperatures (°C)</legend>
   <p class="controls">
-    Present: between <input type="number" id="nowLo" value="0"> and <input type="number" id="nowHi" value="20">
+    Present: between <input type="number" id="nowLo" value="0"> and <input type="number" id="nowHi" value="20"> °C
   </p>
   <p class="controls">
-    At the oldest crystallization age: between <input type="number" id="startLo" value="300"> and <input type="number" id="startHi" value="400">
+    At the oldest crystallization age: between <input type="number" id="startLo" value="300"> and <input type="number" id="startHi" value="400"> °C
   </p>
 </fieldset>
 <fieldset>
@@ -53,13 +54,13 @@ table or load a CSV file with the same column names as the example datasets of T
   <label>Time steps <input type="number" id="resolution" value="100" min="50" max="500" step="50"></label>
   <label>Seed <input type="number" id="seed" value="1" min="0" step="1"></label>
 </p>
-<p class="controls"><button id="run">Run</button> <button id="stop" disabled>Stop</button>
-  <button id="savePlot" disabled>Download the plot</button> <button id="saveFigure" disabled>Download the figure (SVG)</button> <button id="saveFigurePng" disabled>(PNG)</button> <button id="saveSummary" disabled>Download the median and interval (CSV)</button> <button id="saveValues" disabled>Download the model values</button></p>
+<p class="controls"><button id="run">Run</button> <button id="stop" disabled>Stop</button> <button id="reset" disabled>Reset</button>
+  <button id="savePlot" disabled>Screenshot</button> <button id="saveFigure" disabled>Download figure (SVG)</button> <button id="saveFigurePng" disabled>(PNG)</button> <button id="saveSummary" disabled>Download the median and interval (CSV)</button> <button id="saveValues" disabled>Download the model values</button></p>
 <progress id="bar" value="0" max="1"></progress>
 <p id="status">The defaults are 50,000 steps each of burn-in and collection (~minutes of runtime for most datasets). A real inversion generally wants more than 500,000 of each (hours).</p>
 <h2 id="title">t-T paths</h2>
 <p class="controls"><label><input type="checkbox" id="summary" checked> Show the median and the 95% interval of the temperature (white lines)</label></p>
-<div class="plot"><canvas id="paths" width="860" height="520"></canvas><canvas id="overlay" width="860" height="520"></canvas></div>
+<div class="pathrow"><div class="plot"><canvas id="paths" width="860" height="520"></canvas><canvas id="overlay" width="860" height="520"></canvas></div><canvas id="colorbar" width="90" height="520"></canvas></div>
 <h2>Log likelihood</h2>
 <canvas id="ll" width="860" height="200"></canvas>
 <div id="ages"></div>

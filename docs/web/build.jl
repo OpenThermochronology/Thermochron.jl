@@ -47,12 +47,14 @@ function (page::PageFrame)((; stage, n, nsteps, image, ll))
     return nothing
 end
 
+const PROGRESS_EVERY = 250 # steps between the updates of the progress meter, or a tenth of a shorter run (each is a message of four numbers to the page, which is cheap next to a step)
+
 struct PageCallback{L}
     live::L
 end
 function (c::PageCallback)(state)
     (; stage, n, nsteps, ll) = state
-    n % max(1, nsteps ÷ 100) == 0 && progress(stage === :burnin ? 1 : 2, n, nsteps, ll)
+    n % min(PROGRESS_EVERY, max(1, nsteps ÷ 10)) == 0 && progress(stage === :burnin ? 1 : 2, n, nsteps, ll)
     c.live(state)
     return nothing
 end
@@ -174,7 +176,7 @@ function setup(data::Ptr{Float64}, ndata::Int, boxes::Ptr{Float64}, nboxes::Int,
         agedist=[Uniform(box(i, 1), box(i, 2)) for i in 1:nboxes],
         Tdist=[Uniform(box(i, 3), box(i, 4)) for i in 1:nboxes],
     )
-    live = LivePlot(PageFrame(tinit, now_lo, start_hi); maxplots=100)
+    live = LivePlot(PageFrame(tinit, now_lo, start_hi); maxplots=256)
     return (; chrons, damodels, params, boundary, constraint, callback=PageCallback(live), tinit, now_lo, start_hi, nsteps)
 end
 

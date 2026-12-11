@@ -8,6 +8,7 @@ let boxes = [];        // each [youngest age, oldest age, lowest temperature, hi
 let current;            // what is shown of the paths: { image, tmax, Tmin, Tmax }
 let shown;             // the ranges of the plot of the paths: { tmax, Tmin, Tmax }
 let hires;             // the figure of a finished inversion: { image, nT, nt, tmax, Tmin, Tmax, boxes }
+let busy = false;      // whether the boxes are locked: from when a run begins until `reset`, since the results are for the boxes that it was given
 let drag;              // the box being drawn: its two corners, [age, temperature]
 
 // the fields of one line of a CSV file, in which a field in quotes can hold commas
@@ -164,6 +165,20 @@ function axes(ctx, canvas, xlabel, ylabel, xticks, yticks) {
   ctx.save(); ctx.translate(14, MARGIN.top + h / 2); ctx.rotate(-Math.PI / 2); ctx.textAlign = 'center'; ctx.fillText(ylabel, 0, 0); ctx.restore();
 }
 
+// the color bar of the plot of the paths, which is beside it: the number of paths through a point, from none to the most that the colors go to
+function drawColorbar() {
+  const canvas = $('colorbar'), ctx = canvas.getContext('2d'), h = canvas.height - MARGIN.top - MARGIN.bottom;
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  const gradient = ctx.createLinearGradient(0, MARGIN.top + h, 0, MARGIN.top);
+  COLORS.forEach((c, i) => gradient.addColorStop(i / 255, `rgb(${c.map(Math.round)})`));
+  ctx.fillStyle = gradient; ctx.fillRect(8, MARGIN.top, 20, h);
+  ctx.strokeStyle = ctx.fillStyle = '#222'; ctx.lineWidth = 1; ctx.font = '13px system-ui, sans-serif';
+  ctx.strokeRect(8, MARGIN.top, 20, h);
+  ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+  for (let f = 0; f <= 1.0001; f += 0.25) { const y = MARGIN.top + (1 - f) * h; ctx.fillRect(28, y, 5, 1); ctx.fillText(f === 0 || f === 1 ? String(f) : f.toFixed(2), 36, y); }
+  ctx.save(); ctx.translate(82, MARGIN.top + h / 2); ctx.rotate(Math.PI / 2); ctx.textAlign = 'center'; ctx.fillText('Relative path density', 0, 0); ctx.restore();
+}
+
 // the number of paths through each point, as colors: the oldest at the left and the hottest at the bottom
 function drawPaths({ image, tmax, Tmin, Tmax }) {
   const canvas = $('paths'), ctx = canvas.getContext('2d'), nT = 200, nt = 300;
@@ -181,6 +196,7 @@ function drawPaths({ image, tmax, Tmin, Tmax }) {
   const w = canvas.width - MARGIN.left - MARGIN.right, h = canvas.height - MARGIN.top - MARGIN.bottom;
   ctx.drawImage(small, MARGIN.left, MARGIN.top, w, h);
   pathAxes({ tmax, Tmin, Tmax });
+  drawColorbar();
   current = { image, tmax, Tmin, Tmax };
   if ($('summary').checked) drawSummary(current);
 }
@@ -268,6 +284,12 @@ function drawBoxes() {
   });
 }
 
+// (the results of a run are for the boxes that it began with, so they are not changed until the page is reset)
+function lockBoxes(locked) {
+  busy = locked; drag = undefined;
+  $('add').disabled = locked; $('overlay').style.cursor = locked ? 'default' : '';
+  listBoxes();
+}
 function listBoxes() {
   const table = $('boxes');
   table.replaceChildren();
@@ -280,12 +302,12 @@ function listBoxes() {
     row.insertCell().textContent = i + 1;
     box.forEach((value, j) => {
       const input = document.createElement('input');
-      input.type = 'number'; input.value = value; input.setAttribute('aria-label', `box ${i + 1}, limit ${j + 1}`);
+      input.type = 'number'; input.value = value; input.disabled = busy; input.setAttribute('aria-label', `box ${i + 1}, limit ${j + 1}`);
       input.addEventListener('input', () => { box[j] = input.value === '' ? NaN : Number(input.value); drawBoxes(); });
       row.insertCell().append(input);
     });
     const remove = document.createElement('button');
-    remove.type = 'button'; remove.textContent = 'Remove';
+    remove.type = 'button'; remove.textContent = 'Remove'; remove.disabled = busy;
     remove.addEventListener('click', () => { boxes.splice(i, 1); listBoxes(); });
     row.insertCell().append(remove);
   });
@@ -307,6 +329,7 @@ function preview() {
     const canvas = $('paths');
     canvas.getContext('2d').clearRect(0, 0, canvas.width, canvas.height);
     $('title').textContent = 't-T paths';
+    const bar = $('colorbar'); bar.getContext('2d').clearRect(0, 0, bar.width, bar.height);
     pathAxes({ tmax: Math.max(...used.map((g) => g.values[1])), Tmin: now[0], Tmax: start[1] });
   } catch (e) {
     $('status').textContent = e.message;
@@ -592,7 +615,7 @@ async function run() {
     checkBoxes(oldest, now[0], start[1]);
     const settings = { burnin: integer('burnin', 100), nsteps: integer('nsteps', 100), resolution: integer('resolution', 30), seed: integer('seed', 0) };
     const note = skipped.length ? `\nRows with nothing that can be used: ${skipped.join(', ')}` : '';
-    $('run').disabled = true; $('stop').disabled = false; $('ages').replaceChildren(); $('bar').value = 0;
+    lockBoxes(true); $('reset').disabled = false; $('run').disabled = true; $('stop').disabled = false; $('ages').replaceChildren(); $('bar').value = 0;
     $('saveValues').disabled = true; $('savePlot').disabled = true; $('saveSummary').disabled = true; hires = undefined; $('saveFigure').disabled = $('saveFigurePng').disabled = true; clearFit(); clearKinetics(); started = performance.now();
     $('status').textContent = `Starting with ${used.length} measurements…${note}`;
     // What the library says while it runs: the functions that the Julia code of `build.jl` calls (`@jsimport`), with the arguments that it gives them
@@ -603,7 +626,7 @@ async function run() {
         $('status').textContent = `${stageName(stage)}: ${n} of ${nsteps} steps, log likelihood ${ll.toFixed(2)}${remaining($('bar').value)}${note}`;
       },
       frame(stage, n, nsteps, image, ll, tmax, Tmin, Tmax) {
-        $('title').textContent = `t-T paths: ${stageName(stage).toLowerCase()}`;
+        $('title').textContent = `t-T paths: ${stage === 3 ? 'collection (complete)' : `${stageName(stage).toLowerCase()} (${n} steps)`}`; // (the steps that are done)
         drawPaths({ image, tmax, Tmin, Tmax });
         $('savePlot').disabled = $('saveSummary').disabled = false; // (what is shown stays, and can be saved, if the run is stopped)
         drawLikelihood(ll, n, nsteps);
@@ -630,6 +653,19 @@ async function run() {
 $('run').addEventListener('click', run);
 $('savePlot').addEventListener('click', savePlot);
 $('saveValues').addEventListener('click', saveValues);
+const INITIAL_STATUS = $('status').textContent;
+// stops a run if there is one, clears what it showed, and lets the boxes be changed again
+function reset() {
+  finish();
+  lockBoxes(false);
+  hires = current = undefined;
+  for (const id of ['ll']) { const c = $(id); c.getContext('2d').clearRect(0, 0, c.width, c.height); }
+  clearFit(); clearKinetics(); $('ages').replaceChildren(); $('bar').value = 0;
+  for (const id of ['savePlot', 'saveFigure', 'saveFigurePng', 'saveSummary', 'saveValues', 'reset']) $(id).disabled = true;
+  $('status').textContent = INITIAL_STATUS;
+  preview();
+}
+$('reset').addEventListener('click', reset);
 $('stop').addEventListener('click', () => { finish(); $('status').textContent += '\nStopped.'; });
 $('file').addEventListener('change', async (event) => {
   const file = event.target.files[0];
@@ -644,7 +680,7 @@ $('add').addEventListener('click', () => {
   listBoxes();
 });
 $('overlay').addEventListener('pointerdown', (event) => {
-  if (!shown) return;
+  if (!shown || busy) return;
   $('overlay').setPointerCapture(event.pointerId);
   const at = fromPointer(event);
   drag = [at, at];
@@ -660,6 +696,33 @@ $('overlay').addEventListener('pointerup', (event) => {
     boxes.push([Math.min(a[0], b[0]), Math.max(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[1], b[1])]);
   listBoxes();
 });
+// A banner if this browser looks as if it can not run the library: it is compiled with 64-bit memory (memory64) and the fused multiply-add of relaxed SIMD, which a browser of a few years ago does not have.
+// (the checks are small modules, as the host of the library makes: one that has a 64-bit memory, and one that fuses `x * y + z`, for which 2^-54 is what is left of `a * a - (a * a rounded)`)
+function unsupported() {
+  const missing = [];
+  const memory64 = new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 5, 3, 1, 4, 1]);
+  const madd = new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 1, 8, 1, 96, 3, 124, 124, 124, 1, 124, 3, 2, 1, 0, 7, 5, 1, 1, 102, 0, 0,
+    10, 22, 1, 20, 0, 32, 0, 253, 20, 32, 1, 253, 20, 32, 2, 253, 20, 253, 135, 2, 253, 33, 0, 11]);
+  if (typeof WebAssembly !== 'object') return ['WebAssembly'];
+  if (!WebAssembly.validate(memory64)) missing.push('64-bit WebAssembly memory');
+  if (!WebAssembly.validate(madd)) missing.push('relaxed SIMD');
+  else {
+    try {
+      const a = 1 + 2 ** -27;
+      if (new WebAssembly.Instance(new WebAssembly.Module(madd)).exports.f(a, a, -(1 + 2 ** -26)) !== 2 ** -54) missing.push('fused multiply-add (relaxed SIMD that does not fuse)');
+    } catch (e) { missing.push('relaxed SIMD'); }
+  }
+  return missing;
+}
+const missing = unsupported();
+if (missing.length) {
+  const banner = document.createElement('div');
+  banner.setAttribute('role', 'alert');
+  banner.style.cssText = 'background:#fff3cd;border:1px solid #d4a017;color:#4a3800;padding:10px 14px;margin:0 0 12px;border-radius:4px';
+  banner.textContent = `This browser may not be supported: it lacks ${missing.join(' and ')}, which the inversion needs. It may fail to load or give wrong results. A recent desktop Firefox, Chrome or Safari should work.`;
+  document.body.prepend(banner);
+}
+
 async function loadExample() {
   $('data').value = await (await fetch($('example').value)).text();
   preview();
