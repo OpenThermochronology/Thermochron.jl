@@ -26,19 +26,23 @@ jobs:
           - '1'
         os:
           - ubuntu-latest
-          - macos-latest
           - windows-latest
         arch:
           - x64
         group:
           - Core
+        include:
+          - os: macos-latest
+            arch: arm64
+            version: '1'
+            group: Core
     steps:
-      - uses: actions/checkout@v2
-      - uses: julia-actions/setup-julia@v1
+      - uses: actions/checkout@v7
+      - uses: julia-actions/setup-julia@v3
         with:
           version: ${{ matrix.version }}
           arch: ${{ matrix.arch }}
-      - uses: julia-actions/cache@v1
+      - uses: julia-actions/cache@v3
       - uses: julia-actions/julia-buildpkg@v1
       - uses: julia-actions/julia-runtest@v1
         env:
@@ -51,14 +55,14 @@ jobs:
     name: Documentation
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v2
+      - uses: actions/checkout@v7
       # The inversion page, compiled to WebAssembly (needs Julia 1.14, of which there is only a prerelease so far)
-      - uses: julia-actions/setup-julia@v2
+      - uses: julia-actions/setup-julia@v3
         with:
           version: 'pre'
       - run: julia --project=docs/web -e 'using Pkg; Pkg.instantiate()'
       - run: julia --project=docs/web docs/web/build.jl docs/src/inversion
-      - uses: julia-actions/setup-julia@v1
+      - uses: julia-actions/setup-julia@v3
         with:
           version: '1'
       - run: |

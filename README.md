@@ -8,6 +8,8 @@
 
 Open-source time-Temperature inversion of thermochronometric data. 
 
+**New:** an experimental [in-browser version of the inversion](https://openthermochronology.github.io/Thermochron.jl/dev/inversion/varkinetics.html) (no installation required) that runs entirely on your own machine, via compilation of this package to WebAssembly with [StaticRuntime.jl](https://github.com/brenhinkeller/StaticRuntime.jl). See [Usage](#usage) below.
+
 Implements a transdimensional Bayesian Markov chain Monte Carlo (MCMC) time-Temperature inversion with optional Simulated Annealing (e.g., [1](https://en.wikipedia.org/wiki/Simulated_annealing), [2](https://doi.org/10.1007/978-94-015-7744-1_2)) and kinetic uncertainty propagation/inversion.
 
 Currently, this package supports the inversion of mineral helium and argon ages using a spherical Crank-Nicolson forward diffusion model following the equations of [Gallagher 1995](https://doi.org/10.1016/0012-821X(95)00197-K) and [Ketcham 2005](https://doi.org/10.2138/rmg.2005.58.11) along with the damage and annealing model of [Guenthner et al. 2013](https://doi.org/10.2475/03.2013.01) for zircon U-Th/He (ZRDAAM), the damage and annealing model of [Flowers et al. 2009](https://doi.org/10.1016/j.gca.2009.01.015) for apatite U-Th/He (RDAAM), or any constant user-specified $D_0$ and $E_a$ for any other generic He or Ar chronometer. The K-feldspar multi-diffusion domain (MDD) method of [Lovera et al. 1989](https://doi.org/10.1029/JB094iB12p17917) is also included. 
@@ -25,7 +27,7 @@ Diffusion-based chronometers
 | [`PlanarHe`](https://openthermochronology.github.io/Thermochron.jl/dev/#Thermochron.PlanarHe) | any | helium | slab | [`Diffusivity`](https://openthermochronology.github.io/Thermochron.jl/dev/#Thermochron.Diffusivity) (user-specified D₀, Eₐ) |
 | [`SphericalAr`](https://openthermochronology.github.io/Thermochron.jl/dev/#Thermochron.SphericalAr) | any | argon | spherical | [`Diffusivity`](https://openthermochronology.github.io/Thermochron.jl/dev/#Thermochron.Diffusivity) (user-specified D₀, Eₐ) |
 | [`PlanarAr`](https://openthermochronology.github.io/Thermochron.jl/dev/#Thermochron.PlanarAr) | any | argon | slab | [`Diffusivity`](https://openthermochronology.github.io/Thermochron.jl/dev/#Thermochron.Diffusivity) (user-specified D₀, Eₐ) |
-| [`SingleDomain{<:Chronometer}`](https://openthermochronology.github.io/Thermochron.jl/dev/#Thermochron.MultipleDomain) | any | as wrapped | as wrapped | [`SDiffusivity`](https://openthermochronology.github.io/Thermochron.jl/dev/#Thermochron.Siffusivity) |
+| [`SingleDomain{<:Chronometer}`](https://openthermochronology.github.io/Thermochron.jl/dev/#Thermochron.SingleDomain) | any | as wrapped | as wrapped | [`SDiffusivity`](https://openthermochronology.github.io/Thermochron.jl/dev/#Thermochron.SDiffusivity) |
 | [`MultipleDomain{<:Chronometer}`](https://openthermochronology.github.io/Thermochron.jl/dev/#Thermochron.MultipleDomain) | any | as wrapped | as wrapped| [`MDiffusivity`](https://openthermochronology.github.io/Thermochron.jl/dev/#Thermochron.MDiffusivity), [`MSDiffusivity`](https://openthermochronology.github.io/Thermochron.jl/dev/#Thermochron.MSDiffusivity) |
 
 Of these, 
@@ -67,6 +69,10 @@ test Thermochron
 ```
 
 ## Usage
+### In the browser
+For a quick inversion without installing anything, you can use the [web interface](https://openthermochronology.github.io/Thermochron.jl/dev/inversion/varkinetics.html), which inverts for the diffusion and annealing kinetics along with the time-Temperature history, or its [constant-kinetics variant](https://openthermochronology.github.io/Thermochron.jl/dev/inversion/constkinetics.html), which holds all kinetics fixed. Paste or upload a CSV file with the same columns as the [example data](examples/exampledata) (e.g. [manitoba.csv](examples/exampledata/manitoba.csv)), draw any constraint boxes, and run; the resulting figure can be downloaded as an SVG or PNG. Everything is calculated directly in your own browser, using Julia code compiled to [WebAssembly](https://en.wikipedia.org/wiki/WebAssembly), rather than on a server; you should not even need an internet connection once the page has loaded. This version supports a subset of the chronometers above (zircon and apatite He, generic He and Ar in a sphere or slab, and apatite, zircon and monazite fission track), and is slightly slower  but otherwise identical to the native Julia inversion.
+
+### In Julia
 Usage is via a [tTinversion.jl](examples/tTinversion.jl) script, an example of which may be donwloaded from the [examples](examples) folder, along with any relevant data files. 
 
 This script may be run either from the command line (e.g., `julia ./tTinversion.jl`) or interactively via your favorite Julia-connected editor or IDE (e.g., [vscode/vscodium](https://github.com/julia-vscode/julia-vscode#installing-juliavs-codevs-code-julia-extension)). A Manifest.toml is also provided in the examples folder, which you may optionally `Pkg.instantiate` to ensure you have the same versions of all relevant packages that the example was built for.

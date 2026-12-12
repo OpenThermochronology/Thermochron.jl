@@ -11,3 +11,5 @@
 /dev
 /Manifest.toml
 /test/Manifest.toml
+# (made by docs/make.jl, which also writes docs/src/index.md from README.md)
+/docs/src/osf_io_WQ2U5.svg
