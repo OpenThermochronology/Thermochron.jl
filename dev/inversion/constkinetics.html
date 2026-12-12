@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Thermochron.jl time-Temperature inversion, with constant kinetics</title>
+<style>
+  body { font-family: system-ui, sans-serif; margin: 0 auto; max-width: 900px; padding: 16px; }
+  textarea { width: 100%; box-sizing: border-box; font-family: ui-monospace, monospace; white-space: pre; }
+  canvas { width: 100%; height: auto; display: block; }
+  .pathrow { display: flex; align-items: flex-start; } .plot { position: relative; flex: 860 1 0; min-width: 0; } #colorbar { flex: 90 1 0; min-width: 0; } /* (widths in proportion to those of the canvases, so that the bar is as high as the plot) */
+  #overlay { position: absolute; left: 0; top: 0; cursor: crosshair; touch-action: none; }
+  fieldset { border: 1px solid #ccc; margin: 12px 0; }
+  #boxes input { width: 6em; }
+  .controls { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+  .controls input[type=number] { width: 7em; }
+  #status { white-space: pre-wrap; font-family: ui-monospace, monospace; }
+  progress { width: 100%; }
+  .pair { display: flex; gap: 8px; } .pair canvas { width: 50%; }
+  table { border-collapse: collapse; } td, th { padding: 2px 10px; text-align: right; } td:first-child, th:first-child { text-align: left; }
+</style>
+</head>
+<body>
+<h1>Thermochron.jl time-Temperature inversion: <br> MCMC with constant diffusion and annealing kinetics</h1>
+<p><em>With diffusion and annealing kinetics kept constant. Compare <a href="varkinetics.html">varkinetics</a> for the full inversion.</em></p>
+<p>This page runs the MCMC inversion code of <a href="https://github.com/OpenThermochronology/Thermochron.jl">Thermochron.jl</a>, compiled from Julia to WebAssembly (wasm) by <a href=https://github.com/brenhinkeller/StaticRuntime.jl>StaticRuntime.jl</a>.
+Everything runs directly in your browser: no internet connection is be required after the page is loaded!</p>
+<p>Currently supports: zircon and apatite (U-Th)/He; generic spherical or slab (planar) He and Ar chronometers (given known diffusion kinetics); and apatite, monazite, and zircon fission track chronometers.</p>
+<p>Edit the table below or load a CSV file to continue; column names should be as in Thermochron.jl examples (e.g. `examples/generic.csv`).</p>
+<textarea id="data" rows="11" spellcheck="false"></textarea>
+<p class="controls">
+  <label>Load a CSV file <input type="file" id="file" accept=".csv,.txt"></label>
+  <label>Example <select id="example"><option value="minnesota.csv">He ages (Minnesota)</option><option value="manitoba.csv">He and fission track data (Manitoba)</option></select></label>
+</p>
+<fieldset>
+  <legend>Boundary temperatures (°C)</legend>
+  <p class="controls">
+    Present: between <input type="number" id="nowLo" value="0"> and <input type="number" id="nowHi" value="20"> °C
+  </p>
+  <p class="controls">
+    At the oldest crystallization age: between <input type="number" id="startLo" value="300"> and <input type="number" id="startHi" value="400"> °C
+  </p>
+</fieldset>
+<fieldset>
+  <legend>Constraint boxes</legend>
+  <p>Every t-T path has to pass through each box. Drag on the plot below to draw one, or add one and type its limits.</p>
+  <table id="boxes"></table>
+  <p><button id="add" type="button">Add a box</button></p>
+</fieldset>
+<p class="controls">
+  <label>Burn-in steps <input type="number" id="burnin" value="50000" min="1000" step="25000"></label>
+  <label>Collection steps <input type="number" id="nsteps" value="150000" min="1000" step="25000"></label>
+  <label>Time steps <input type="number" id="resolution" value="100" min="50" max="500" step="50"></label>
+  <label>Seed <input type="number" id="seed" value="1" min="0" step="1"></label>
+</p>
+<p class="controls"><button id="run">Run</button> <button id="stop" disabled>Stop</button> <button id="reset" disabled>Reset</button>
+  <button id="savePlot" disabled>Screenshot</button> <button id="saveFigure" disabled>Download figure (SVG)</button> <button id="saveFigurePng" disabled>(PNG)</button> <button id="saveSummary" disabled>Download the median and interval (CSV)</button> <button id="saveValues" disabled>Download the model values</button></p>
+<progress id="bar" value="0" max="1"></progress>
+<p id="status">The defaults are 50,000 steps each of burn-in and collection (~minutes of runtime for most datasets). A real inversion generally wants more than 500,000 of each (hours).</p>
+<h2 id="title">t-T paths</h2>
+<p class="controls"><label><input type="checkbox" id="summary" checked> Show the median and the 95% interval of the temperature (white lines)</label></p>
+<div class="pathrow"><div class="plot"><canvas id="paths" width="860" height="520"></canvas><canvas id="overlay" width="860" height="520"></canvas></div><canvas id="colorbar" width="90" height="520"></canvas></div>
+<h2>Log likelihood</h2>
+<canvas id="ll" width="860" height="200"></canvas>
+<div id="ages"></div>
+<h2>Fit to the ages</h2>
+<p>The model ages (the mean of the collection, with its 2σ) against the observed ones (2σ), and the He ages against their eU. The dashed line is where they are equal.</p>
+<div class="pair"><canvas id="fitAges" width="430" height="400"></canvas><canvas id="fitEU" width="430" height="400"></canvas></div>
+
+<script type="module" src="page.js"></script>
+</body>
+</html>
